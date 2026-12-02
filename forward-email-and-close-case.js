@@ -1,5 +1,6 @@
 /** Salesforce Lightning – Forward Email & Close Case (browser console) */
 (async function () {
+    // Set the Lightning app context, email addresses and Case field values for your org.
     const CONFIG = {
         orgDomain: "<YOUR_ORG_DOMAIN>",
         fwuid: "<YOUR_FWUID>",
@@ -23,6 +24,7 @@
     let caseId;
 
     try {
+        // 1. Check the org and identify the EmailMessage open in this tab.
         if (location.origin !== `https://${CONFIG.orgDomain}.lightning.force.com`) {
             throw new Error("Check CONFIG.orgDomain against the current Lightning hostname.");
         }
@@ -43,6 +45,7 @@
             globals: { density: "VIEW_TWO", appContextId: CONFIG.appContextId }, uad: true
         };
 
+        // Send one action and match its reply by ID. An HTTP success alone does not confirm the action.
         async function sendAura(route, pageURI, action) {
             const response = await fetch(`/aura?${route}=1`, {
                 method: "POST",
@@ -69,6 +72,7 @@
             return { reply, context: result.context };
         }
 
+        // 2. Load the Forward template for the open email to obtain its subject, body and parent.
         const emailPage = `/lightning/r/EmailMessage/${emailId}/view`;
         const templateResult = await sendAura(`r=114&${gvpRoute}.createQuickActionRecords`, emailPage, {
             id: "1;a",
@@ -78,6 +82,7 @@
         const provider = templateResult.context?.globalValueProviders?.find(p => p.type === "$Record");
         const templates = provider?.values?.quickActionRecordTemplates?.[forwardAction] || {};
         const entries = Object.values(templates);
+        // Use the sole template as a fallback when Salesforce omits the email ID as a key.
         const template = templates[emailId] || (entries.length === 1 && entries[0]);
         if (!template?.fields) throw new Error("Could not identify the forward template for this email.");
 
@@ -85,6 +90,7 @@
         caseId = fields.Parent?.value?.id ?? fields.ParentId?.value;
         if (!caseIdPattern.test(caseId)) throw new Error("This email has no identifiable parent Case.");
 
+        // 3. Verify the parent Case and capture its modification time before sending the email.
         const casePage = `/lightning/r/Case/${caseId}/view`;
         const caseResult = await sendAura("r=71&aura.RecordUi.getRecordWithFields", casePage, {
             id: "2;a",
@@ -100,6 +106,7 @@
             throw new Error("Could not read LastModifiedDate from the parent Case.");
         }
 
+        // 4. Submit the forward. If the response is lost, Salesforce may already have accepted it.
         phase = "sending";
         await sendAura(`r=114&${gvpRoute}.saveQuickActionRecords`, emailPage, {
             id: "3;a",
@@ -127,6 +134,7 @@
             }
         });
 
+        // 5. After the forward is accepted, update the Case using its pre-send modification time.
         phase = "closing";
         await sendAura("r=71&aura.RecordUi.updateRecord", casePage, {
             id: "4;a",
@@ -139,6 +147,7 @@
         });
         alert(`Forward accepted. Case ${caseId} updated successfully.`);
     } catch (error) {
+        // Report the last attempted step so a failed Case update does not prompt a duplicate forward.
         const messages = {
             preflight: "Stopped before sending the email.",
             sending: "Forward unconfirmed. Check the Case email history before retrying. No Case update was attempted.",
