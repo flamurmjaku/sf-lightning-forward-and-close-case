@@ -5,18 +5,19 @@ Forward the email you have open in Salesforce Lightning, then close its parent C
 ## How It Works
 
 1. Reads the EmailMessage ID from the current record URL and requests the Lightning **Forward** quick-action template.
-2. Takes the parent ID, subject and HTML body from the template. Prepends your resolution note and submits the forward using the configured sender and recipients.
-3. Once the forward action reports success, updates the parent Case with the fields in `caseFieldsToUpdate`.
+2. Verifies the parent Case and reads its `LastModifiedDate`. If either check fails, the workflow stops before sending.
+3. Prepends your resolution note to the template body and forwards the email to `receiverEmail` using the configured sender and template subject.
+4. After Salesforce accepts the forward, updates the Case using `caseFieldsToUpdate` and the saved timestamp. If the Case has changed in the meantime, the update can report a conflict.
 
 ---
 
 ## Setup & Configuration
 
-Start with a sandbox Case, an email attached to that Case and a recipient whose inbox you can check. Your Salesforce user needs permission to forward the email, use the selected sender address and edit the Case.
+Start with a sandbox Case, an email attached to that Case and a recipient whose inbox you can check. Your Salesforce user needs permission to forward the email, use the selected sender address, read the parent Case and its last-modified timestamp, and update the configured Case fields.
 
 ### Step 1 · Set the Lightning context
 
-Open an EmailMessage in the Lightning app where you will run the script. In browser DevTools, open **Network**, open the **Forward** composer and inspect the request payload for the forward template. Copy the following values into your local `CONFIG`.
+Open an EmailMessage in the Lightning app where you will run the script. In browser DevTools, open **Network**, open the **Forward** composer and inspect the request payload for the forward template. Copy the following values into the `CONFIG` block in your local copy of [forward-email-and-close-case.js](./forward-email-and-close-case.js).
 
 | Setting | Where to find it |
 | --- | --- |
@@ -33,7 +34,6 @@ The script reads the Aura token from the current browser session. Keep live sess
 | --- | --- | --- |
 | `fromEmail` | `support@example.com` | A sender address available to your user in the Forward composer. |
 | `receiverEmail` | `archive@example.com` | The destination address used for every run of this configuration. |
-| `receiverContactIds` | `[]` | Optional Salesforce recipient IDs. Leave empty when using the email address alone. |
 | `replyPrefixHtml` | `"Resolved<br /><br />"` | HTML inserted above the forwarded message. |
 
 ### Step 3 · Choose the Case fields
@@ -47,7 +47,7 @@ caseFieldsToUpdate: {
 }
 ```
 
-Include any resolution fields required by your validation rules. The completion alert uses fixed wording, so choose a status that actually closes the Case.
+Include any resolution fields required by your validation rules. To close the Case, choose a status your org classifies as closed. The success alert confirms that Salesforce accepted the update.
 
 ---
 
@@ -62,9 +62,9 @@ Include any resolution fields required by your validation rules. The completion 
 
 | What you see | What to check |
 | --- | --- |
-| No EmailMessage ID found | Open the email's own record page. A Case page or an open composer has a different URL. |
+| Open the EmailMessage record in Lightning | Open the email's own record page. A Case page or an open composer has a different URL. |
 | Aura token or forward template unavailable | Reload Lightning, check that Forward is available for this record and verify the context values against the current app. |
-| Email forwarded, Case still open | Check the Case status values, edit permissions and required resolution fields. Complete the Case update separately to avoid sending another copy. |
+| Forward accepted, Case update unconfirmed | Refresh the Case first. If it still needs closing, review any intervening edits and required fields, then finish the update separately. Running the full script again can send another copy. |
 | Connection interrupted during send | Check the Case email history and the recipient inbox before retrying. An interrupted response leaves the send outcome uncertain. |
 
 ## Disclaimer
